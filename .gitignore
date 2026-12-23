@@ -25,3 +25,10 @@ sim_output.txt
 Thumbs.db
 .vscode/
 .idea/
+
+# Vivado / xsim Artifacts
+xsim.dir/
+.Xil/
+*.wdb
+*.str
+webtalk*
