@@ -142,7 +142,7 @@ AMBA-APB-SPI-Controller/
 ## How to Run (Vivado 2026.1 `xsim`)
 
 ```bash
-git clone https://github.com/hairui-chin/AMBA-APB-SPI-Controller.git
+git clone https://github.com/macquangkhai/AMBA-APB-SPI-Controller.git
 cd AMBA-APB-SPI-Controller/sim
 
 # Run a single UVM test (default: spi_transfer_test)
@@ -157,5 +157,3 @@ make cov
 # Clean generated simulation artifacts
 make clean
 ```
-
-> **Note:** Also maintained under personal GitHub profile [`macquangkhai`](https://github.com/macquangkhai).
