@@ -107,10 +107,26 @@ class spi_coverage extends uvm_component;
     endfunction
 
     function void report_phase(uvm_phase phase);
+        real apb_cov, spi_cov, total_cov;
         super.report_phase(phase);
-        `uvm_info("COV",
-                  $sformatf("Functional Coverage Summary: APB=%.1f%%, SPI=%.1f%%",
-                            cg_apb.get_inst_coverage(), cg_spi.get_inst_coverage()),
+        apb_cov   = cg_apb.get_inst_coverage();
+        spi_cov   = cg_spi.get_inst_coverage();
+        total_cov = (apb_cov + spi_cov) / 2.0;
+
+        `uvm_info("COV", $sformatf("Functional Coverage Summary: APB=%.1f%%, SPI=%.1f%%, Overall=%.1f%%",
+                                   apb_cov, spi_cov, total_cov), UVM_LOW)
+        `uvm_info("COV_DETAIL",
+                  $sformatf("cg_apb breakdown: cp_addr=%.1f%%, cp_dir=%.1f%%, cp_clk_div=%.1f%%, cx_addr_dir=%.1f%%, cx_busy_start=%.1f%%",
+                            cg_apb.cp_addr.get_inst_coverage(),
+                            cg_apb.cp_dir.get_inst_coverage(),
+                            cg_apb.cp_clk_div.get_inst_coverage(),
+                            cg_apb.cx_addr_dir.get_inst_coverage(),
+                            cg_apb.cx_busy_start.get_inst_coverage()),
+                  UVM_LOW)
+        `uvm_info("COV_DETAIL",
+                  $sformatf("cg_spi breakdown: cp_mosi=%.1f%%, cp_miso=%.1f%%",
+                            cg_spi.cp_mosi.get_inst_coverage(),
+                            cg_spi.cp_miso.get_inst_coverage()),
                   UVM_LOW)
     endfunction
 

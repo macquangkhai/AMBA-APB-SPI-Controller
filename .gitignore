@@ -28,6 +28,9 @@ Thumbs.db
 
 # Vivado / xsim Artifacts
 xsim.dir/
+xsim.covdb/
+cov_work/
+cov_report/
 .Xil/
 *.wdb
 *.str

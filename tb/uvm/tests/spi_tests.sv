@@ -327,4 +327,131 @@ class spi_clk_div_bug_test extends spi_base_test;
     endtask
 endclass
 
+// Combined full regression test (TC01..TC11 in one run for cumulative functional coverage)
+class spi_full_regress_test extends spi_base_test;
+    `uvm_component_utils(spi_full_regress_test)
+
+    function new(string name = "spi_full_regress_test", uvm_component parent = null);
+        super.new(name, parent);
+    endfunction
+
+    task pulse_reset();
+        spi_vif.rst_req = 1'b1;
+        @(posedge spi_vif.PCLK);
+        spi_vif.rst_req = 1'b0;
+        @(posedge spi_vif.PRESETn);
+        repeat (2) @(posedge spi_vif.PCLK);
+        env.scb.reset_model();
+    endtask
+
+    task run_phase(uvm_phase phase);
+        bit [31:0] rdata;
+        bit [7:0]  rx;
+        bit        timed_out;
+        bit [7:0]  patterns[]  = '{8'h00, 8'hFF, 8'hA5, 8'h5A, 8'h3C, 8'hC3};
+        bit [7:0]  tx_pats[]   = '{8'hA5, 8'h5A, 8'h00, 8'hFF, 8'h81, 8'h3C};
+        bit [7:0]  miso_pats[] = '{8'h5A, 8'hA5, 8'hFF, 8'h00, 8'h42, 8'hC3};
+        bit [7:0]  divs[]      = '{8'd2, 8'd4, 8'd6, 8'd8, 8'd16, 8'd254, 8'd255};
+        bit [7:0]  bad_divs[]  = '{8'd0, 8'd1};
+        spi_resp_seq rsp;
+
+        phase.raise_objection(this);
+
+        // --- Group 1: TC01..TC05 ---
+        apb_rd(ADDR_CTRL,   rdata); if (rdata !== 32'h0) `uvm_error("TC01", $sformatf("CTRL reset exp=0 got=0x%08h", rdata))
+        apb_rd(ADDR_STATUS, rdata); if (rdata !== 32'h1) `uvm_error("TC01", $sformatf("STATUS reset exp=1 got=0x%08h", rdata))
+        apb_rd(ADDR_TX,     rdata); if (rdata !== 32'h0) `uvm_error("TC01", $sformatf("TX reset exp=0 got=0x%08h", rdata))
+        apb_rd(ADDR_RX,     rdata); if (rdata !== 32'h0) `uvm_error("TC01", $sformatf("RX reset exp=0 got=0x%08h", rdata))
+        apb_rd(ADDR_CFG,    rdata); if (rdata !== 32'h4) `uvm_error("TC01", $sformatf("CFG reset exp=4 got=0x%08h", rdata))
+
+        foreach (patterns[i]) begin
+            apb_wr(ADDR_TX,  {24'd0, patterns[i]});
+            apb_rd(ADDR_TX,  rdata);
+            apb_wr(ADDR_CFG, {24'd0, patterns[i]});
+            apb_rd(ADDR_CFG, rdata);
+        end
+
+        apb_wr(ADDR_STATUS, 32'hFFFF_FFFF);
+        apb_rd(ADDR_STATUS, rdata);
+        if (rdata !== 32'h1) `uvm_error("TC03", $sformatf("STATUS_REG modified: 0x%08h", rdata))
+        apb_wr(ADDR_RX, 32'hFFFF_FFFF);
+        apb_rd(ADDR_RX, rdata);
+        if (rdata !== 32'h0) `uvm_error("TC03", $sformatf("RX_REG modified: 0x%08h", rdata))
+
+        apb_wr(ADDR_CFG, 32'h4);
+        apb_wr(ADDR_CTRL, 32'h1);
+        apb_rd(ADDR_CTRL, rdata);
+        if (rdata !== 32'h0) `uvm_error("TC04", $sformatf("CTRL_REG.start did not self-clear: 0x%08h", rdata))
+        wait_ready(1000, timed_out);
+        if (timed_out) `uvm_error("TC04", "TC04 transfer timed out")
+
+        apb_wr(32'h14, 32'hDEAD_BEEF);
+        apb_rd(32'h14, rdata);
+        apb_rd(32'h1C, rdata);
+
+        // --- Group 2: TC06..TC08 ---
+        pulse_reset();
+        foreach (tx_pats[i]) begin
+            do_spi_xfer(8'd4, tx_pats[i], miso_pats[i], rx);
+        end
+        foreach (divs[i]) begin
+            do_spi_xfer(divs[i], 8'hA5, 8'h5A, rx);
+        end
+
+        // --- Group 3: TC10..TC11 ---
+        apb_wr(ADDR_CFG, 32'd16);
+        apb_wr(ADDR_TX,  32'hA5);
+        rsp = spi_resp_seq::type_id::create("rsp_tc10");
+        rsp.resp_data = 8'h5A;
+        fork
+            rsp.start(env.vsqr.spi_sqr);
+            begin
+                apb_wr(ADDR_CTRL, 32'h1);
+                apb_rd(ADDR_STATUS, rdata);
+                apb_wr(ADDR_CTRL, 32'h1); // Duplicate start while busy
+                wait_ready(2000, timed_out);
+                if (timed_out) `uvm_error("TC10", "TC10 timed out")
+            end
+        join
+        apb_rd(ADDR_RX, rdata);
+
+        apb_wr(ADDR_CFG, 32'd16);
+        apb_wr(ADDR_TX,  32'hF0);
+        rsp = spi_resp_seq::type_id::create("rsp_tc11");
+        rsp.resp_data = 8'h0F;
+        fork
+            rsp.start(env.vsqr.spi_sqr);
+            begin
+                apb_wr(ADDR_CTRL, 32'h1);
+                repeat (20) @(posedge spi_vif.PCLK);
+                pulse_reset();
+            end
+        join
+        apb_rd(ADDR_STATUS, rdata);
+        if (rdata !== 32'h1) `uvm_error("TC11", $sformatf("STATUS not reset to 1: 0x%08h", rdata))
+        do_spi_xfer(8'd4, 8'h55, 8'hAA, rx);
+
+        // --- Group 3: TC09 (known clk_div <= 1 underflow bug) ---
+        env.scb.check_period_en = 1'b0;
+        foreach (bad_divs[i]) begin
+            apb_wr(ADDR_CFG, {24'd0, bad_divs[i]});
+            apb_wr(ADDR_TX,  32'hA5);
+            apb_wr(ADDR_CTRL, 32'h1);
+            wait_ready(64, timed_out);
+            if (timed_out) begin
+                `uvm_info("TC09_BUG_CONFIRMED",
+                          $sformatf("Reproduced rtl/SPI_Master.v:36 underflow bug for clk_div=%0d", bad_divs[i]),
+                          UVM_LOW)
+                pulse_reset();
+            end else begin
+                `uvm_warning("TC09", $sformatf("Unexpected completion for clk_div=%0d", bad_divs[i]))
+            end
+        end
+
+        `uvm_info("FULL_REGRESS", "TC01..TC11 cumulative regression completed", UVM_LOW)
+        #50ns;
+        phase.drop_objection(this);
+    endtask
+endclass
+
 `endif
